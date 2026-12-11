@@ -85,11 +85,10 @@ No accounts, posts or paid listings are made automatically. Suggested order:
 
 ## GitHub discoverability
 
-- **Topics: none set.** Suggested (20 max): `oci`, `container-image`,
+- **Topics** (set 2026-12-11): `oci`, `container-image`,
   `containerfile`, `dockerfile`, `podman`, `docker`, `image-builder`,
   `airgap`, `air-gapped`, `offline`, `self-hosted`, `devops`, `sysadmin`,
   `tui`, `cli`, `gpu`, `nvidia`, `llm`, `vllm`, `sbom`.
-  `gh repo edit r0lfi/layersmith --add-topic oci,container-image,...`
 - **Description** is good; consider adding "air-gap exports":
   "Self-hosted OCI image builder for Docker and Podman: web UI, terminal
   client (TUI/CLI), editable Containerfiles, versioned builds and air-gap
@@ -97,9 +96,8 @@ No accounts, posts or paid listings are made automatically. Suggested order:
 - **Homepage** points at the repo itself; leave empty or point at docs.
 - **Social preview**: not set (GitHub's generated card). Upload a 1280x640
   card with the logo and the dashboard screenshot (Settings → Social preview).
-- **Releases**: v0.10.0 is documented in README, compose.yml and
-  docs/client.md but not tagged, so the client download and the `:0.10.0`
-  image are 404 for new users. Tag v0.10.0 on `main` (CI green at 885c190);
-  the workflows publish the images and client assets.
+- **Releases**: v0.10.0 tagged and released 2026-12-11 (GHCR `0.10.0` =
+  `latest`, client assets on the release page), so README install commands
+  work. Tag each release before pointing the docs at it.
 - Small stale text: compose.yml says "no authentication in 0.1.x"; the tag
   table in README lists `0.2`, `0` as examples.
