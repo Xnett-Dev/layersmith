@@ -60,7 +60,7 @@ Ubuntu 22.04 and newer. The client is pure Python, so it runs on any Linux
 architecture; it is tested on Linux x86_64.
 
 The client is distributed as two files attached to every
-[GitHub Release](https://github.com/r0lfi/layersmith/releases) from v0.5.0 on
+[GitHub Release](https://github.com/Xnett-Dev/layersmith/releases) from v0.5.0 on
 (built by `client/scripts/build-release.sh`, see
 [Building the client](#building-the-client)), with a `SHA256SUMS`:
 
@@ -73,7 +73,7 @@ It is not published on PyPI. Download the file you need, or copy it to a
 client machine without internet access:
 
 ```bash
-curl -LO https://github.com/r0lfi/layersmith/releases/download/v0.10.0/layersmith-client-0.10.0-offline.tar.gz
+curl -LO https://github.com/Xnett-Dev/layersmith/releases/download/v0.10.0/layersmith-client-0.10.0-offline.tar.gz
 ```
 
 With network access to PyPI, from the wheel:

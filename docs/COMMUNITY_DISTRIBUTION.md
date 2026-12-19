@@ -89,7 +89,7 @@ No accounts, posts or paid listings are made automatically. Suggested order:
   `containerfile`, `dockerfile`, `podman`, `docker`, `image-builder`,
   `airgap`, `air-gapped`, `offline`, `self-hosted`, `devops`, `sysadmin`,
   `tui`, `cli`, `gpu`, `nvidia`, `llm`, `vllm`, `sbom`.
-  `gh repo edit r0lfi/layersmith --add-topic oci,container-image,...`
+  `gh repo edit Xnett-Dev/layersmith --add-topic oci,container-image,...`
 - **Description** is good; consider adding "air-gap exports":
   "Self-hosted OCI image builder for Docker and Podman: web UI, terminal
   client (TUI/CLI), editable Containerfiles, versioned builds and air-gap

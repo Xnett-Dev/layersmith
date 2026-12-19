@@ -2,12 +2,20 @@
 
 Releases are cut by pushing a tag. GitHub Actions does the rest.
 
+## Where the images are
+
+The repository moved from `r0lfi/layersmith` to `Xnett-Dev/layersmith` on
+2026-12-19. Releases up to and including v0.10.0 were published as
+`ghcr.io/r0lfi/layersmith` and stay there. Everything built after the move
+(`edge` and the next release) is published as `ghcr.io/xnett-dev/layersmith`.
+The old repository URLs redirect to the new ones.
+
 ## Everyday work
 
 Pushing or merging to `main` runs the tests and publishes a development image:
 
 ```
-ghcr.io/r0lfi/layersmith:edge
+ghcr.io/xnett-dev/layersmith:edge
 ```
 
 `edge` is never `latest`. It exists so you can try what is on `main` without
@@ -31,10 +39,10 @@ That is the whole process. The `container.yml` workflow then:
 3. pushes these tags:
 
 ```
-ghcr.io/r0lfi/layersmith:0.1.0
-ghcr.io/r0lfi/layersmith:0.1
-ghcr.io/r0lfi/layersmith:0
-ghcr.io/r0lfi/layersmith:latest
+ghcr.io/xnett-dev/layersmith:0.1.0
+ghcr.io/xnett-dev/layersmith:0.1
+ghcr.io/xnett-dev/layersmith:0
+ghcr.io/xnett-dev/layersmith:latest
 ```
 
 ### Prereleases
@@ -44,7 +52,7 @@ git tag v0.2.0-rc1
 git push origin v0.2.0-rc1
 ```
 
-publishes **only** `ghcr.io/r0lfi/layersmith:0.2.0-rc1`. No `0.2`, no `0`, and
+publishes **only** `ghcr.io/xnett-dev/layersmith:0.2.0-rc1`. No `0.2`, no `0`, and
 `latest` is left alone.
 
 ## Versioning
@@ -60,17 +68,17 @@ to be a release.
 ## Package visibility
 
 A package published by Actions from a public repository inherits that
-visibility, so `ghcr.io/r0lfi/layersmith` was pullable anonymously right
+visibility, so `ghcr.io/xnett-dev/layersmith` was pullable anonymously right
 after the first push. Verified with an unauthenticated client.
 
 Check it yourself from a machine that is not logged in to ghcr.io:
 
 ```bash
-podman pull ghcr.io/r0lfi/layersmith:edge
+podman pull ghcr.io/xnett-dev/layersmith:edge
 ```
 
 If that ever asks for credentials, the package is private: open
-`https://github.com/users/r0lfi/packages/container/package/layersmith`,
+`https://github.com/orgs/Xnett-Dev/packages/container/package/layersmith`,
 then **Package settings → Danger Zone → Change visibility → Public**, and
 under **Manage Actions access** confirm the repository has `write`.
 
