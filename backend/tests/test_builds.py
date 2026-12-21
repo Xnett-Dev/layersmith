@@ -251,3 +251,106 @@ def test_bundle_is_not_much_larger_than_the_image_it_contains(env):
         members = archive.getmembers()
     image_bytes = sum(m.size for m in members if m.name.endswith(".tar"))
     assert image_bytes == export_size_of(env, build_id)
+
+
+def _bundle_members(bundle):
+    with tarfile.open(bundle, "r:gz") as archive:  # still a gzip-compressed tar
+        return archive.getmembers()
+
+
+def test_bundle_streams_the_export_and_lists_the_same_files(env, tmp_path):
+    """The archive is streamed in from the export, not copied; the bundle looks as it always did."""
+    import os
+    import shutil
+    import subprocess
+
+    build_id = make_build(env)
+    env["service"].run(build_id)
+    with env["factory"]() as session:
+        build = session.get(Build, build_id)
+        export, export_sha256 = Path(build.export_path), build.export_sha256
+    os.utime(export, (1_700_000_000, 1_700_000_000))
+    os.chmod(export, 0o640)
+    bundle = env["service"].airgap_bundle(build_id)
+
+    stem = "layersmith-network-tools-1.0.0"
+    members = _bundle_members(bundle)
+    names = [m.name for m in members]
+    # Every entry once, in the sorted order of their paths, the image where it always was.
+    assert names == sorted(names, key=Path)
+    assert names == [stem + "/" + n for n in (
+        "INSTALL.txt", "SHA256SUMS", "image", f"image/{export.name}", f"image/{export.name}.sha256",
+        "metadata", "metadata/manifest.json", "source", "source/Containerfile")]
+    image = next(m for m in members if m.name == f"{stem}/image/{export.name}")
+    assert (image.size, image.mode, image.mtime) == (export.stat().st_size, 0o640, 1_700_000_000)
+
+    extracted = tmp_path / "extracted"
+    with tarfile.open(bundle) as archive:
+        archive.extractall(extracted, filter="data")
+    root = extracted / stem
+    assert (root / "image" / export.name).read_bytes() == export.read_bytes()
+    lines = (root / "SHA256SUMS").read_text().splitlines()
+    assert [line.split("  ", 1)[1] for line in lines] == [
+        "INSTALL.txt", f"image/{export.name}", f"image/{export.name}.sha256",
+        "metadata/manifest.json", "source/Containerfile"]
+    assert f"{export_sha256}  image/{export.name}" in lines
+    for line in lines:
+        expected, name = line.split("  ", 1)
+        assert sha256_file(root / name) == expected, name
+    if shutil.which("sha256sum"):
+        subprocess.run(["sha256sum", "--quiet", "-c", "SHA256SUMS"], cwd=root, check=True)
+
+    with env["factory"]() as session:
+        assert session.get(Build, build_id).airgap_sha256 == sha256_file(bundle)
+    assert not list(Path(env["settings"].tmp_dir).iterdir()), "staging was left behind"
+
+
+def test_a_changed_export_stops_the_bundle_and_leaves_nothing_behind(env):
+    build_id = make_build(env)
+    env["service"].run(build_id)
+    first = env["service"].airgap_bundle(build_id)
+    first_bytes = first.read_bytes()
+    with env["factory"]() as session:
+        build = session.get(Build, build_id)
+        Path(build.export_path).write_bytes(b"oci-archive-contenT")  # same size, other bytes
+        first_sha256 = build.airgap_sha256
+
+    with pytest.raises(BuildError, match="changed on disk"):
+        env["service"].airgap_bundle(build_id)
+
+    # No half bundle, the earlier one untouched and still the one on record, staging removed.
+    assert sorted(p.name for p in first.parent.glob("*airgap*")) == [first.name]
+    assert first.read_bytes() == first_bytes
+    with env["factory"]() as session:
+        assert session.get(Build, build_id).airgap_sha256 == first_sha256 == sha256_file(first)
+    assert not list(Path(env["settings"].tmp_dir).iterdir())
+
+
+def test_a_failure_while_writing_leaves_no_bundle(env, monkeypatch):
+    build_id = make_build(env)
+    env["service"].run(build_id)
+
+    def broken(self, tarinfo, fileobj=None, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(tarfile.TarFile, "addfile", broken)
+    with pytest.raises(OSError, match="disk full"):
+        env["service"].airgap_bundle(build_id)
+    assert not list(Path(env["settings"].image_dir).glob("*airgap*"))
+    assert not list(Path(env["settings"].tmp_dir).iterdir())
+
+
+def test_bundle_of_an_export_without_a_recorded_sum_uses_the_computed_one(env, tmp_path):
+    build_id = make_build(env)
+    env["service"].run(build_id)
+    with env["factory"]() as session:
+        build = session.get(Build, build_id)
+        build.export_sha256 = None
+        session.commit()
+        export = Path(build.export_path)
+    bundle = env["service"].airgap_bundle(build_id)
+    with tarfile.open(bundle) as archive:
+        names = archive.getnames()
+        sums = archive.extractfile(f"layersmith-network-tools-1.0.0/SHA256SUMS").read().decode()
+    assert f"{sha256_file(export)}  image/{export.name}" in sums.splitlines()
+    assert not any(n.endswith(".tar.sha256") for n in names)  # as before: only with a recorded sum

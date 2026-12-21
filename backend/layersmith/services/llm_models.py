@@ -290,9 +290,13 @@ class ModelService:
             return
         url = f"{self.hf_endpoint}/{repo_id}/resolve/{commit}/{urllib.parse.quote(entry['name'])}"
         headers = {"Range": f"bytes={have}-"} if have else {}
+        entry.pop("downloaded_sha256", None)
         with self._get(url, headers) as response:
             if have and response.status != 206:
                 have = 0  # the server ignored the range; start over
+            # A file fetched from its first byte is hashed as it arrives, so
+            # _verify need not read it again; a resumed one is read in full there.
+            digest = None if have else hashlib.sha256()
             with open(target, "ab" if have else "wb") as handle:
                 while True:
                     if model_id in self._cancel:
@@ -301,18 +305,27 @@ class ModelService:
                     if not chunk:
                         break
                     handle.write(chunk)
+                    if digest:
+                        digest.update(chunk)
                     have += len(chunk)
                     if have > size:
                         raise ModelError(f"{entry['name']} is larger than Hugging Face said ({size} bytes)")
                     yield have
         if have != size:
             raise OSError(f"{entry['name']} stopped at {have} of {size} bytes")
+        if digest:
+            entry["downloaded_sha256"] = digest.hexdigest()
 
     @staticmethod
     def _verify(path: Path, entry: dict) -> str:
-        """sha256 of a downloaded file, after checking it against Hugging Face's own id."""
-        with open(path, "rb") as handle:
-            checksum = hashlib.file_digest(handle, "sha256").hexdigest()
+        """sha256 of a downloaded file, after checking it against Hugging Face's own id.
+
+        Uses the sum _download computed while it wrote the whole file, if it did.
+        """
+        checksum = entry.pop("downloaded_sha256", None)
+        if checksum is None:
+            with open(path, "rb") as handle:
+                checksum = hashlib.file_digest(handle, "sha256").hexdigest()
         if entry.get("expected_sha256"):
             if checksum != entry["expected_sha256"]:
                 path.unlink(missing_ok=True)

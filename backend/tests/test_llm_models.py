@@ -633,3 +633,94 @@ def test_model_parts_resume_with_a_range_request(client, hub):
     assert tail.status_code == 206 and tail.content == whole[7:]
     assert tail.headers["content-range"] == f"bytes 7-{len(whole) - 1}/{len(whole)}"
     assert client.get(part["url"], headers={"Range": "bytes=3-9"}).content == whole[3:10]
+
+
+# ------------------------------------------------- sha256 while downloading
+
+class _Response(io.BytesIO):
+    def __init__(self, data: bytes, status: int = 200):
+        super().__init__(data)
+        self.status = status
+
+
+def _service(tmp_path, data: bytes, status: int = 200, seen=None):
+    from layersmith import config
+
+    settings = config.reset_for_tests(data_dir=tmp_path, model_dir=tmp_path / "models", tmp_dir=tmp_path / "tmp",
+                                      database_url=f"sqlite:///{tmp_path}/t.db")
+    service = llm_models.ModelService(None, settings=settings, opener=object())
+
+    def get(url, headers):
+        if seen is not None:
+            seen.append(headers)
+        start = int(headers["Range"].split("=")[1].rstrip("-")) if headers.get("Range") else 0
+        return _Response(data[start:] if status == 206 else data, status)
+
+    service._get = get
+    return service
+
+
+def _fetch(service, entry, target):
+    progress = list(service._download("m", "org/repo", COMMIT, entry, target))
+    return progress, service._verify(target, entry)
+
+
+def _count_full_reads(monkeypatch):
+    reads = []
+    real = hashlib.file_digest
+    monkeypatch.setattr(llm_models.hashlib, "file_digest", lambda *a, **k: reads.append(1) or real(*a, **k))
+    return reads
+
+
+def test_a_whole_download_is_hashed_on_the_way_in(tmp_path, monkeypatch):
+    data = os.urandom(3 * llm_models.READ_CHUNK + 123)
+    entry = {"name": "model.safetensors", "size": len(data), "expected_sha256": hashlib.sha256(data).hexdigest()}
+    reads = _count_full_reads(monkeypatch)
+    progress, checksum = _fetch(_service(tmp_path, data), entry, tmp_path / "model.safetensors")
+    assert checksum == hashlib.sha256(data).hexdigest()
+    assert reads == [], "the file was read again to hash it"
+    assert progress[-1] == len(data) and progress == sorted(progress)  # progress reported as before
+    assert "downloaded_sha256" not in entry
+
+
+@pytest.mark.parametrize("have", [5, None])  # resumed with a range, or complete on disk already
+def test_a_resumed_or_present_file_is_still_read_in_full(tmp_path, monkeypatch, have):
+    data = os.urandom(llm_models.READ_CHUNK + 77)
+    target = tmp_path / "model.safetensors"
+    target.write_bytes(data[:have] if have else data)
+    entry = {"name": target.name, "size": len(data), "expected_sha256": hashlib.sha256(data).hexdigest()}
+    seen = []
+    reads = _count_full_reads(monkeypatch)
+    _, checksum = _fetch(_service(tmp_path, data, status=206, seen=seen), entry, target)
+    assert checksum == hashlib.sha256(data).hexdigest() and target.read_bytes() == data
+    assert reads == [1]
+    assert seen == ([{"Range": f"bytes={have}-"}] if have else [])
+
+
+def test_a_download_that_does_not_match_is_removed_as_before(tmp_path):
+    data = os.urandom(1000)
+    target = tmp_path / "model.safetensors"
+    entry = {"name": target.name, "size": len(data), "expected_sha256": "0" * 64}
+    with pytest.raises(llm_models.ModelError, match="does not match the sha256 Hugging Face publishes"):
+        _fetch(_service(tmp_path, data), entry, target)
+    assert not target.exists()
+
+    entry = {"name": target.name, "size": len(data), "blob_id": "0" * 40}
+    with pytest.raises(llm_models.ModelError, match="does not match its Git blob id"):
+        _fetch(_service(tmp_path, data), entry, target)
+    assert not target.exists()
+
+    entry = {"name": target.name, "size": len(data), "blob_id": blob_id(data)}
+    assert _fetch(_service(tmp_path, data), entry, target)[1] == hashlib.sha256(data).hexdigest()
+
+
+def test_a_cancelled_download_leaves_no_sum_behind(tmp_path):
+    data = os.urandom(2 * llm_models.READ_CHUNK)
+    entry = {"name": "model.safetensors", "size": len(data), "expected_sha256": hashlib.sha256(data).hexdigest()}
+    service = _service(tmp_path, data)
+    downloading = service._download("m", "org/repo", COMMIT, entry, tmp_path / "model.safetensors")
+    next(downloading)
+    service._cancel.add("m")
+    with pytest.raises(llm_models.Cancelled):
+        next(downloading)
+    assert "downloaded_sha256" not in entry

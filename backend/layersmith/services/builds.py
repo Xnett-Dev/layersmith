@@ -77,6 +77,25 @@ def sha256_file(path: Path) -> str:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
+class _Hashed:
+    """A file that hashes what passes through it, so a sha256 needs no second read."""
+
+    def __init__(self, handle):
+        self.handle, self.digest = handle, hashlib.sha256()
+
+    def read(self, size=-1):
+        data = self.handle.read(size)
+        self.digest.update(data)
+        return data
+
+    def write(self, data):
+        self.digest.update(data)
+        return self.handle.write(data)
+
+    def flush(self):
+        self.handle.flush()
+
+
 def training_recipe(spec: dict | None) -> dict | None:
     """The resolved recipe of a training build, or None for any other build."""
     if not (spec or {}).get("training"):
@@ -873,95 +892,128 @@ class BuildService:
             staging = Path(self.settings.tmp_dir) / f"airgap-{build.id}"
             if staging.exists():
                 shutil.rmtree(staging)
-            (staging / "image").mkdir(parents=True)
-            (staging / "metadata").mkdir()
-            (staging / "source").mkdir()
+            try:
+                return self._airgap_bundle(session, build, project, export, stem, staging)
+            finally:
+                shutil.rmtree(staging, ignore_errors=True)
 
-            shutil.copy2(export, staging / "image" / export.name)
-            if build.export_sha256:
-                # For `sha256sum -c` right next to the archive, the way the download offers it.
-                (staging / "image" / f"{export.name}.sha256").write_text(
-                    f"{build.export_sha256}  {export.name}\n", encoding="utf-8")
-            (staging / "metadata" / "manifest.json").write_text(
-                json.dumps(manifest_for(project, build, build.export_sha256), indent=2) + "\n", encoding="utf-8")
-            (staging / "source" / "Containerfile").write_text(build.containerfile, encoding="utf-8")
-            load_command = self.backend.load_command(f"image/{export.name}")
-            (staging / "INSTALL.txt").write_text(
-                INSTALL_TEXT.format(image_ref=build.image_ref, load_command=load_command,
-                                    archive_format=getattr(self.backend, "archive_format", "OCI archive"),
-                                    extra=("  training/README.md       Getting started, examples, what to bring\n"
-                                           "                           separately (models, data), check results\n"
-                                           if training_recipe(build.spec) else "")
-                                    + ("  gpu-benchmark/README.md Getting started and runtime requirements\n"
-                                       if gpu_benchmark_recipe(build.spec) else "")
-                                    + ("  aiml/README.md          Load, run and test on the GPU host; Slurm\n"
-                                       "  aiml/sbom.cdx.json       CycloneDX SBOM; packages.json, requirements.lock\n"
-                                       if aiml_recipe(build.spec) else "")
-                                    + ("  llm-stack/README.md     The AI POC: compose.yaml, Quadlet units,\n"
-                                       "                           router and Envoy configuration, bin/llmstack. The other\n"
-                                       "                           images and the models come with the Stack kit.\n"
-                                       if (aiml_recipe(build.spec) or {}).get("stack") else "")
-                                    + ("  openshift/README.md     The openshift-admin command, Distrobox, clusters, versions\n"
-                                       "  openshift/install-host.sh  bash openshift/install-host.sh --archive image/...\n"
-                                       "  openshift/openshift-admin.ini  distrobox assemble create --file ...\n"
-                                       if openshift_recipe(build.spec) else "")
-                                    + ("  opencode/README.md      Install on the host, LLM endpoint, users, operation\n"
-                                       "  opencode/install-host.sh  sudo bash opencode/install-host.sh --archive image/...\n"
-                                       if opencode_recipe(build.spec) else "")),
-                encoding="utf-8")
+    def _airgap_bundle(self, session, build, project, export: Path, stem: str, staging: Path) -> Path:
+        """Fill `staging` with the small files and write the bundle; the caller removes `staging`."""
+        (staging / "image").mkdir(parents=True)
+        (staging / "metadata").mkdir()
+        (staging / "source").mkdir()
+        # The archive (often several GB) is not copied here: it is streamed
+        # into the bundle from the export, in the place this path sorts to.
+        image = staging / "image" / export.name
+        if build.export_sha256:
+            # For `sha256sum -c` right next to the archive, the way the download offers it.
+            (staging / "image" / f"{export.name}.sha256").write_text(
+                f"{build.export_sha256}  {export.name}\n", encoding="utf-8")
+        (staging / "metadata" / "manifest.json").write_text(
+            json.dumps(manifest_for(project, build, build.export_sha256), indent=2) + "\n", encoding="utf-8")
+        (staging / "source" / "Containerfile").write_text(build.containerfile, encoding="utf-8")
+        load_command = self.backend.load_command(f"image/{export.name}")
+        (staging / "INSTALL.txt").write_text(
+            INSTALL_TEXT.format(image_ref=build.image_ref, load_command=load_command,
+                                archive_format=getattr(self.backend, "archive_format", "OCI archive"),
+                                extra=("  training/README.md       Getting started, examples, what to bring\n"
+                                       "                           separately (models, data), check results\n"
+                                       if training_recipe(build.spec) else "")
+                                + ("  gpu-benchmark/README.md Getting started and runtime requirements\n"
+                                   if gpu_benchmark_recipe(build.spec) else "")
+                                + ("  aiml/README.md          Load, run and test on the GPU host; Slurm\n"
+                                   "  aiml/sbom.cdx.json       CycloneDX SBOM; packages.json, requirements.lock\n"
+                                   if aiml_recipe(build.spec) else "")
+                                + ("  llm-stack/README.md     The AI POC: compose.yaml, Quadlet units,\n"
+                                   "                           router and Envoy configuration, bin/llmstack. The other\n"
+                                   "                           images and the models come with the Stack kit.\n"
+                                   if (aiml_recipe(build.spec) or {}).get("stack") else "")
+                                + ("  openshift/README.md     The openshift-admin command, Distrobox, clusters, versions\n"
+                                   "  openshift/install-host.sh  bash openshift/install-host.sh --archive image/...\n"
+                                   "  openshift/openshift-admin.ini  distrobox assemble create --file ...\n"
+                                   if openshift_recipe(build.spec) else "")
+                                + ("  opencode/README.md      Install on the host, LLM endpoint, users, operation\n"
+                                   "  opencode/install-host.sh  sudo bash opencode/install-host.sh --archive image/...\n"
+                                   if opencode_recipe(build.spec) else "")),
+            encoding="utf-8")
 
-            # What was known about this image when it was bundled. Absent
-            # when it was never scanned - and then the bundle says so rather
-            # than staying silent about it.
-            if self.security_artifacts is not None:
-                self.security_artifacts(build, staging / "security")
+        # What was known about this image when it was bundled. Absent
+        # when it was never scanned - and then the bundle says so rather
+        # than staying silent about it.
+        if self.security_artifacts is not None:
+            self.security_artifacts(build, staging / "security")
 
-            recipe = training_recipe(build.spec)
-            if recipe:
-                security = staging / "security"
-                scanned = security.is_dir() and any(p.name != "NOT-SCANNED.txt" for p in security.iterdir())
-                self._training_bundle(build, recipe, staging, f"image/{export.name}", scanned)
-            gpu_recipe = gpu_benchmark_recipe(build.spec)
-            if gpu_recipe:
-                from layersmith.gpu_benchmark import render
+        recipe = training_recipe(build.spec)
+        if recipe:
+            security = staging / "security"
+            scanned = security.is_dir() and any(p.name != "NOT-SCANNED.txt" for p in security.iterdir())
+            self._training_bundle(build, recipe, staging, f"image/{export.name}", scanned)
+        gpu_recipe = gpu_benchmark_recipe(build.spec)
+        if gpu_recipe:
+            from layersmith.gpu_benchmark import render
 
-                target = staging / "gpu-benchmark"
-                target.mkdir()
-                (target / "README.md").write_text(
-                    render.markdown(gpu_recipe, build.image_ref or "IMAGE"), encoding="utf-8")
-                (target / "recipe.json").write_text(json.dumps(
-                    {key: gpu_recipe.get(key) for key in ("cuda_version", "python_full_version", "tools",
-                                                          "torch", "vllm", "transformers", "tokenizers",
-                                                          "nccl_tests")}, indent=2) + "\n", encoding="utf-8")
+            target = staging / "gpu-benchmark"
+            target.mkdir()
+            (target / "README.md").write_text(
+                render.markdown(gpu_recipe, build.image_ref or "IMAGE"), encoding="utf-8")
+            (target / "recipe.json").write_text(json.dumps(
+                {key: gpu_recipe.get(key) for key in ("cuda_version", "python_full_version", "tools",
+                                                      "torch", "vllm", "transformers", "tokenizers",
+                                                      "nccl_tests")}, indent=2) + "\n", encoding="utf-8")
 
-            ai_recipe = aiml_recipe(build.spec)
-            if ai_recipe:
-                self._aiml_bundle(build, ai_recipe, staging, f"image/{export.name}")
-            os_recipe = openshift_recipe(build.spec)
-            if os_recipe:
-                self._openshift_bundle(build, os_recipe, staging, f"image/{export.name}")
-            oc_recipe = opencode_recipe(build.spec)
-            if oc_recipe:
-                self._opencode_bundle(build, oc_recipe, staging, f"image/{export.name}")
+        ai_recipe = aiml_recipe(build.spec)
+        if ai_recipe:
+            self._aiml_bundle(build, ai_recipe, staging, f"image/{export.name}")
+        os_recipe = openshift_recipe(build.spec)
+        if os_recipe:
+            self._openshift_bundle(build, os_recipe, staging, f"image/{export.name}")
+        oc_recipe = opencode_recipe(build.spec)
+        if oc_recipe:
+            self._opencode_bundle(build, oc_recipe, staging, f"image/{export.name}")
 
-            sums = []
-            for path in sorted(staging.rglob("*")):
-                if path.is_file() and path.name != "SHA256SUMS":
-                    sums.append(f"{sha256_file(path)}  {path.relative_to(staging)}")
-            (staging / "SHA256SUMS").write_text("\n".join(sums) + "\n", encoding="utf-8")
+        # SHA256SUMS sorts before image/, so the archive's sum must be known
+        # before it is streamed: the one recorded at export, checked below.
+        image_sha256 = build.export_sha256 or sha256_file(export)
+        sums = []
+        for path in sorted([*staging.rglob("*"), image]):
+            if path == image:
+                sums.append(f"{image_sha256}  {path.relative_to(staging)}")
+            elif path.is_file() and path.name != "SHA256SUMS":
+                sums.append(f"{sha256_file(path)}  {path.relative_to(staging)}")
+        (staging / "SHA256SUMS").write_text("\n".join(sums) + "\n", encoding="utf-8")
 
-            bundle = Path(self.settings.image_dir) / f"{stem}-airgap.tar.gz"
-            with tarfile.open(bundle, "w:gz") as archive:
-                for path in sorted(staging.rglob("*")):
-                    # recursive=False: rglob already yields every entry, and
-                    # letting tarfile recurse into directories would add each
-                    # file a second time (and double the bundle size).
-                    archive.add(path, arcname=str(Path(stem) / path.relative_to(staging)), recursive=False)
-            shutil.rmtree(staging, ignore_errors=True)
+        # Written under another name and renamed when complete, so a failure
+        # never leaves a half bundle (nor destroys an earlier one).
+        bundle = Path(self.settings.image_dir) / f"{stem}-airgap.tar.gz"
+        partial = bundle.with_name(bundle.name + ".partial")
+        try:
+            with open(partial, "wb") as raw:
+                out = _Hashed(raw)
+                # compresslevel 1: image layers are compressed already, and
+                # level 9 spent minutes per GB for a few percent.
+                with tarfile.open(str(bundle), "w:gz", fileobj=out, compresslevel=1) as archive:
+                    for path in sorted([*staging.rglob("*"), image]):
+                        arcname = str(Path(stem) / path.relative_to(staging))
+                        if path == image:
+                            with open(export, "rb") as handle:
+                                source = _Hashed(handle)
+                                archive.addfile(archive.gettarinfo(export, arcname), source)
+                            if source.digest.hexdigest() != image_sha256:
+                                raise BuildError(f"{export.name} changed on disk since it was exported "
+                                                 "(its sha256 no longer matches); export it again")
+                        else:
+                            # recursive=False: rglob already yields every entry, and
+                            # letting tarfile recurse into directories would add each
+                            # file a second time (and double the bundle size).
+                            archive.add(path, arcname=arcname, recursive=False)
+            partial.replace(bundle)
+        except BaseException:
+            partial.unlink(missing_ok=True)
+            raise
 
-            readable_artifact(bundle)
-            build.airgap_path = str(bundle)
-            build.airgap_size = bundle.stat().st_size
-            build.airgap_sha256 = sha256_file(bundle)
-            session.commit()
-            return bundle
+        readable_artifact(bundle)
+        build.airgap_path = str(bundle)
+        build.airgap_size = bundle.stat().st_size
+        build.airgap_sha256 = out.digest.hexdigest()
+        session.commit()
+        return bundle
