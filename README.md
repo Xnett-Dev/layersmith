@@ -29,7 +29,7 @@
 ## Quick start
 
 ```bash
-git clone https://github.com/r0lfi/layersmith.git
+git clone https://github.com/Xnett-Dev/layersmith.git
 cd layersmith
 docker compose up -d        # or: podman compose up -d
 ```
@@ -378,12 +378,12 @@ layersmith --json builds list       # machine-readable output
 
 **Install.** The client is a separate, pure-Python package
 (`layersmith-client`, Python 3.9+, no server or container tools). Each
-[GitHub Release](https://github.com/r0lfi/layersmith/releases) from v0.5.0 on
+[GitHub Release](https://github.com/Xnett-Dev/layersmith/releases) from v0.5.0 on
 carries the wheel and an offline archive with every dependency for Python
 3.9-3.13; it is not on PyPI. On the client machine:
 
 ```bash
-curl -LO https://github.com/r0lfi/layersmith/releases/download/v0.10.0/layersmith-client-0.10.0-offline.tar.gz
+curl -LO https://github.com/Xnett-Dev/layersmith/releases/download/v0.10.0/layersmith-client-0.10.0-offline.tar.gz
 tar -xzf layersmith-client-0.10.0-offline.tar.gz && cd layersmith-client-0.10.0-offline
 sha256sum -c SHA256SUMS
 pipx install --pip-args="--no-index --find-links=$PWD/wheelhouse" layersmith-client
@@ -400,7 +400,7 @@ The documentation keeps these apart, and so should you:
 
 | Term | Meaning |
 | --- | --- |
-| **LayerSmith application image** | `ghcr.io/r0lfi/layersmith` — LayerSmith itself, published by this repository |
+| **LayerSmith application image** | `ghcr.io/r0lfi/layersmith` (v0.10.0 and earlier; from the next release `ghcr.io/xnett-dev/layersmith`) — LayerSmith itself, published by this repository |
 | **Built image** | an image a LayerSmith user creates through the web UI |
 
 ## Which tag to run

@@ -9,7 +9,7 @@ suite uses a fake build backend, so you do not need Podman or Docker to work
 on most of it.
 
 ```bash
-git clone https://github.com/r0lfi/layersmith.git
+git clone https://github.com/Xnett-Dev/layersmith.git
 cd layersmith
 
 # Backend

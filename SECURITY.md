@@ -15,7 +15,7 @@ support branches yet.
 **Please do not open a public issue for a security problem.**
 
 Use GitHub's private reporting instead:
-[Security → Report a vulnerability](https://github.com/r0lfi/layersmith/security/advisories/new).
+[Security → Report a vulnerability](https://github.com/Xnett-Dev/layersmith/security/advisories/new).
 It is private to the maintainers until an advisory is published.
 
 Useful in a report: what an attacker can do, the steps to reproduce it, the

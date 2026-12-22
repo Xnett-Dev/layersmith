@@ -16,7 +16,7 @@ from pathlib import Path
 
 APP_NAME = "LayerSmith"
 TAGLINE = "Build container images with purpose."
-SOURCE_URL = "https://github.com/r0lfi/layersmith"
+SOURCE_URL = "https://github.com/Xnett-Dev/layersmith"
 LICENSE = "MIT"
 
 #: Release identity. The image build stamps these from the git tag and commit

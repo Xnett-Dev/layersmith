@@ -21,7 +21,7 @@ dev = ["pytest>=8.0"]
 layersmith = "layersmith_client.cli:main"
 
 [project.urls]
-Source = "https://github.com/r0lfi/layersmith"
+Source = "https://github.com/Xnett-Dev/layersmith"
 
 [build-system]
 requires = ["setuptools>=68"]

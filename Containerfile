@@ -48,7 +48,7 @@ FROM docker.io/library/python:3.14-slim@sha256:38252129834048ebaf378a26f982717f9
 # build as a development build instead of letting it claim to be a release.
 ARG VERSION=0.0.0-dev
 ARG REVISION=unknown
-ARG SOURCE_URL=https://github.com/r0lfi/layersmith
+ARG SOURCE_URL=https://github.com/Xnett-Dev/layersmith
 
 LABEL org.opencontainers.image.title="LayerSmith" \
       org.opencontainers.image.description="Build container images with purpose." \

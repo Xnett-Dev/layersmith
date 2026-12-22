@@ -1,7 +1,7 @@
 # LayerSmith terminal client
 
 Command line and interactive terminal interface for a
-[LayerSmith](https://github.com/r0lfi/layersmith) server. Install it on a
+[LayerSmith](https://github.com/Xnett-Dev/layersmith) server. Install it on a
 jumphost, laptop or admin server and use LayerSmith over its HTTP API - no
 container runtime, no server installation and no access to the container
 host needed.
