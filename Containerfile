@@ -45,9 +45,18 @@ ENV GOTOOLCHAIN=local CGO_ENABLED=0
 RUN go mod download github.com/docker/buildx@v0.39.1 \
     && cp -R "$(go env GOMODCACHE)/github.com/docker/buildx@v0.39.1/." . \
     && go mod edit -require=golang.org/x/net@v0.65.0 -require=github.com/moby/go-archive@v0.3.3
+# Only the name generator links Buildx to the legacy Docker engine module.
+# Use BuildKit IDs for unnamed builders and retain the collision checks.
+RUN grep -Fq 'name = namesgenerator.GetRandomName(i)' store/util.go \
+    && sed -i -e 's|github.com/docker/docker/pkg/namesgenerator|github.com/moby/buildkit/identity|' \
+              -e 's/for i := range 6 {/for range 6 {/' \
+              -e 's/namesgenerator.GetRandomName(i)/"builder-" + identity.NewID()/' store/util.go \
+    && go mod edit -droprequire=github.com/docker/docker
 RUN go build -mod=mod -trimpath \
-    -ldflags="-s -w -X github.com/docker/buildx/version.Version=v0.39.1+layersmith.1 -X github.com/docker/buildx/version.Revision=334b63fe2bb0f0e89a8fd067704a0d113f57ec25" \
-    -o /buildx ./cmd/buildx
+    -ldflags="-s -w -X github.com/docker/buildx/version.Version=v0.39.1+layersmith.2 -X github.com/docker/buildx/version.Revision=334b63fe2bb0f0e89a8fd067704a0d113f57ec25" \
+    -o /buildx ./cmd/buildx \
+    && go version -m /buildx > /tmp/buildx.modules \
+    && ! grep -Eq '^[[:space:]]*dep[[:space:]]+github.com/docker/docker[[:space:]]' /tmp/buildx.modules
 
 
 # ------------------------------------------------------------- runtime
