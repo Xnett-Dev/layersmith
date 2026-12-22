@@ -36,9 +36,18 @@ RUN npm run build
 # fetched unverified.
 FROM docker.io/library/docker:29-cli@sha256:eade43d42d61395f3378ab33afb671f8f31cdc1429a525341911346348173c35 AS cli
 
-# buildx from its own official image: it is released more often than the
-# client, and 0.39 is newer than the one docker:29-cli carries.
-FROM docker.io/docker/buildx-bin:0.39.1@sha256:65035f720fc63f266620394a62edcde2318b3611ceb50b77af984578d011a0d6 AS buildx
+# Rebuild Buildx until the official binary includes the patched Go runtime,
+# x/net and go-archive. Go verifies module downloads against the checksum
+# database. Only the static plugin is copied into the application image.
+FROM docker.io/library/golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS buildx
+WORKDIR /src
+ENV GOTOOLCHAIN=local CGO_ENABLED=0
+RUN go mod download github.com/docker/buildx@v0.39.1 \
+    && cp -R "$(go env GOMODCACHE)/github.com/docker/buildx@v0.39.1/." . \
+    && go mod edit -require=golang.org/x/net@v0.65.0 -require=github.com/moby/go-archive@v0.3.3
+RUN go build -mod=mod -trimpath \
+    -ldflags="-s -w -X github.com/docker/buildx/version.Version=v0.39.1+layersmith.1 -X github.com/docker/buildx/version.Revision=334b63fe2bb0f0e89a8fd067704a0d113f57ec25" \
+    -o /buildx ./cmd/buildx
 
 
 # ------------------------------------------------------------- runtime
@@ -58,7 +67,7 @@ LABEL org.opencontainers.image.title="LayerSmith" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.licenses="MIT" \
-      org.opencontainers.image.vendor="xnett.org"
+      org.opencontainers.image.vendor="Xnett"
 
 # The image carries a Docker client, not a Podman one: it drives a Docker
 # socket and equally a rootless Podman socket, which speaks the same API.
